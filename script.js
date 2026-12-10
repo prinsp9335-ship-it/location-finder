@@ -557,7 +557,7 @@ function makePin(o, index) {
 
     const numberColor = o.done
         ? "#16a36a"
-        : (state === "active" ? "#e67e22" : "#183b65");
+        : (state === "active" ? "#e67e22" : "#000000");
 
     return L.divIcon({
         className: "outlet-marker-icon",
@@ -578,14 +578,14 @@ function makePin(o, index) {
                     display:flex;
                     align-items:center;
                     justify-content:center;
-                    width:25px;
-                    height:25px;
+                    width:20px;
+                    height:20px;
                     border-radius:50%;
                     background:${numberColor};
                     color:#ffffff;
-                    border:2px solid #ffffff;
+                    border:0.5px solid #ffffff;
                     box-shadow:0 1px 5px rgba(0,0,0,.55);
-                    font-size:11px;
+                    font-size:8px;
                     font-weight:800;
                     line-height:1;
                     box-sizing:border-box;
