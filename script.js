@@ -585,7 +585,7 @@ function makePin(o, index) {
                     color:#ffffff;
                     border:0.5px solid #ffffff;
                     box-shadow:0 1px 5px rgba(0,0,0,.55);
-                    font-size:8px;
+                    font-size:9px;
                     font-weight:800;
                     line-height:1;
                     box-sizing:border-box;
