@@ -1,6 +1,7 @@
 
 /* ==========================================
-   OUTLET ROUTE – PERFORMANCE OPTIMIZED
+   OUTLET ROUTE – FINAL OPTIMIZED VERSION
+   8-DIRECTION SMART LABEL PLACEMENT
    FIXED START: 28.432970, 77.079961
 ========================================== */
 
@@ -30,6 +31,8 @@ let searchToken = 0;
 let routeToken = 0;
 let lastSearch = "";
 
+let outletMarkers = [];
+let labelFrame = null;
 
 // ==========================================
 // MAP INITIALIZATION
@@ -38,23 +41,16 @@ let lastSearch = "";
 map = L.map("map", {
     preferCanvas: true,
     zoomControl: true
-}).setView(
-    [START_LOCATION.lat, START_LOCATION.lng],
-    12
-);
+}).setView([START_LOCATION.lat, START_LOCATION.lng], 12);
 
-L.tileLayer(
-    "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-    {
-        maxZoom: 19,
-        attribution: "&copy; OpenStreetMap",
-        updateWhenIdle: true,
-        keepBuffer: 3
-    }
-).addTo(map);
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: "&copy; OpenStreetMap",
+    updateWhenIdle: true,
+    keepBuffer: 3
+}).addTo(map);
 
 markerLayer = L.layerGroup().addTo(map);
-
 
 // ==========================================
 // COMMON FUNCTIONS
@@ -102,7 +98,6 @@ function distance(a, b) {
     );
 }
 
-
 // ==========================================
 // GOOGLE SHEET CACHE
 // ==========================================
@@ -113,10 +108,7 @@ function buildLookup(data) {
 
     allOutletData.forEach(row => {
         const id = String(row["Outlet Id"] ?? "").trim();
-
-        if (id) {
-            outletLookup.set(id, row);
-        }
+        if (id) outletLookup.set(id, row);
     });
 }
 
@@ -126,15 +118,10 @@ function loadCache() {
             localStorage.getItem(CACHE_KEY) || "null"
         );
 
-        if (!cached || !Array.isArray(cached.data)) {
-            return false;
-        }
+        if (!cached || !Array.isArray(cached.data)) return false;
 
         buildLookup(cached.data);
-
-        return (
-            Date.now() - cached.savedAt < CACHE_TIME
-        );
+        return Date.now() - cached.savedAt < CACHE_TIME;
 
     } catch (e) {
         return false;
@@ -189,72 +176,52 @@ function refreshSheetInBackground() {
 }
 
 async function ensureSheet() {
-
-    if (allOutletData.length) {
-        return allOutletData;
-    }
+    if (allOutletData.length) return allOutletData;
 
     const fresh = loadCache();
 
     if (allOutletData.length) {
-
-        if (!fresh) {
-            refreshSheetInBackground();
-        }
-
+        if (!fresh) refreshSheetInBackground();
         return allOutletData;
     }
 
-    return fetchSheet();
+    return refreshSheetInBackground();
 }
-
 
 // ==========================================
 // SECTION SWITCHING
 // ==========================================
 
 function showSection(sectionId, button) {
-
     document.querySelectorAll(".content-section")
-        .forEach(section => {
-            section.classList.remove("active");
-        });
+        .forEach(section => section.classList.remove("active"));
 
-    document.getElementById(sectionId)
-        .classList.add("active");
+    document.getElementById(sectionId).classList.add("active");
 
     document.querySelectorAll(".section-tab")
-        .forEach(tab => {
-            tab.classList.remove("active");
-        });
+        .forEach(tab => tab.classList.remove("active"));
 
     button.classList.add("active");
 
     if (sectionId === "mapSection") {
         requestAnimationFrame(() => {
             map.invalidateSize(false);
-            placeOutletNames();
+            scheduleLabelPlacement();
         });
     }
 }
-
 
 // ==========================================
 // FULL SCREEN MAP
 // ==========================================
 
 function toggleFullMap() {
-
     const section = document.getElementById("mapSection");
-
     const button = section.querySelector(".fullscreen-btn");
 
     const isFull = section.classList.toggle("map-fullscreen");
 
-    document.body.classList.toggle(
-        "map-is-fullscreen",
-        isFull
-    );
+    document.body.classList.toggle("map-is-fullscreen", isFull);
 
     button.textContent = isFull
         ? "✕ Close Full Screen"
@@ -262,37 +229,31 @@ function toggleFullMap() {
 
     requestAnimationFrame(() => {
         map.invalidateSize(false);
-        placeOutletNames();
+        scheduleLabelPlacement();
     });
 }
-
 
 // ==========================================
 // OPTIONAL GPS
 // ==========================================
 
 function getPosition() {
-
     return new Promise((resolve, reject) => {
-
         if (!navigator.geolocation) {
             reject(new Error("GPS available nahi hai."));
             return;
         }
 
         navigator.geolocation.getCurrentPosition(
-
             position => resolve({
                 lat: position.coords.latitude,
                 lng: position.coords.longitude
             }),
-
             error => reject(new Error(
                 error.code === 1
                     ? "Location permission allow karein."
                     : "Current location nahi mil paayi."
             )),
-
             {
                 enableHighAccuracy: false,
                 timeout: 7000,
@@ -303,11 +264,9 @@ function getPosition() {
 }
 
 async function locateMe() {
-
     setStatus("GPS location search ho rahi hai...");
 
     try {
-
         currentLocation = await getPosition();
 
         document.getElementById("gpsLabel").textContent =
@@ -329,13 +288,11 @@ async function locateMe() {
     }
 }
 
-
 // ==========================================
 // OUTLET DATA CONVERSION
 // ==========================================
 
 function makeOutlet(row, id) {
-
     const lat = Number(row.Latitude);
     const lng = Number(row.Longitude);
 
@@ -361,15 +318,12 @@ function makeOutlet(row, id) {
     };
 }
 
-
 // ==========================================
 // FAST OUTLET SEARCH
 // ==========================================
 
 async function loadOutlets() {
-
     const ids = parseIds();
-
     const btn = document.getElementById("findBtn");
 
     if (!ids.length) {
@@ -378,30 +332,24 @@ async function loadOutlets() {
     }
 
     const myToken = ++searchToken;
-
     const signature = ids.join(",");
 
     lastSearch = signature;
 
     btn.disabled = true;
     btn.textContent = "Searching...";
-
     setStatus("Outlet search ho raha hai...");
 
     try {
-
         await ensureSheet();
 
-        // Ignore outdated search requests.
         if (myToken !== searchToken) return;
-
         if (signature !== parseIds().join(",")) return;
 
         const found = [];
         const missing = [];
 
         for (const id of ids) {
-
             const row = outletLookup.get(id);
 
             if (!row) {
@@ -411,11 +359,8 @@ async function loadOutlets() {
 
             const outlet = makeOutlet(row, id);
 
-            if (outlet) {
-                found.push(outlet);
-            } else {
-                missing.push(id);
-            }
+            if (outlet) found.push(outlet);
+            else missing.push(id);
         }
 
         if (!found.length) {
@@ -424,17 +369,13 @@ async function loadOutlets() {
             );
         }
 
-        // ALWAYS fixed starting point.
         outlets = nearestOrder(found, START_LOCATION);
 
         render();
         drawMap();
 
-        let message =
-            `${outlets.length} outlets mil gaye.`;
-
-        message +=
-            " Fixed starting point: 28.432970, 77.079961.";
+        let message = `${outlets.length} outlets mil gaye.`;
+        message += " Fixed starting point: 28.432970, 77.079961.";
 
         if (missing.length) {
             message += ` Not found/invalid: ${missing.join(", ")}`;
@@ -443,13 +384,11 @@ async function loadOutlets() {
         setStatus(message);
 
     } catch (error) {
-
         if (myToken === searchToken) {
             setStatus(error.message || "Search error.");
         }
 
     } finally {
-
         if (myToken === searchToken) {
             btn.disabled = false;
             btn.textContent = "Find Outlets & Show Map";
@@ -457,51 +396,40 @@ async function loadOutlets() {
     }
 }
 
-
 // ==========================================
 // AUTO SEARCH ON TYPING
 // ==========================================
 
-document.getElementById("ids")
-    .addEventListener("input", () => {
+document.getElementById("ids").addEventListener("input", () => {
+    clearTimeout(searchTimer);
 
-        clearTimeout(searchTimer);
+    const ids = parseIds();
+    if (!ids.length) return;
 
-        const ids = parseIds();
+    searchTimer = setTimeout(() => {
+        const signature = parseIds().join(",");
 
-        if (!ids.length) return;
-
-        searchTimer = setTimeout(() => {
-
-            const signature = parseIds().join(",");
-
-            if (signature && signature !== lastSearch) {
-                loadOutlets();
-            }
-
-        }, 450);
-    });
-
+        if (signature && signature !== lastSearch) {
+            loadOutlets();
+        }
+    }, 450);
+});
 
 // ==========================================
 // NEAREST OUTLET ORDER
 // ==========================================
 
 function nearestOrder(items, start = START_LOCATION) {
-
     const pool = [...items];
-
     const ordered = [];
 
     let current = start;
 
     while (pool.length) {
-
         let bestIndex = 0;
         let bestDistance = Infinity;
 
         for (let i = 0; i < pool.length; i++) {
-
             const d = distance(current, pool[i]);
 
             if (d < bestDistance) {
@@ -513,22 +441,18 @@ function nearestOrder(items, start = START_LOCATION) {
         const next = pool.splice(bestIndex, 1)[0];
 
         next.legKm = bestDistance;
-
         ordered.push(next);
-
         current = next;
     }
 
     return ordered;
 }
 
-
 // ==========================================
 // ROAD ROUTE OPTIMIZATION
 // ==========================================
 
 async function reorderRoute() {
-
     if (!outlets.length) {
         setStatus("Pehle outlets load karein.");
         return;
@@ -548,7 +472,6 @@ async function reorderRoute() {
     );
 
     try {
-
         const coords = [
             `${START_LOCATION.lng},${START_LOCATION.lat}`,
             ...outlets.map(o => `${o.lng},${o.lat}`)
@@ -560,9 +483,7 @@ async function reorderRoute() {
 
         const response = await fetch(url);
 
-        if (!response.ok) {
-            throw new Error("Route server error.");
-        }
+        if (!response.ok) throw new Error("Route server error.");
 
         const json = await response.json();
 
@@ -590,14 +511,11 @@ async function reorderRoute() {
         let previous = START_LOCATION;
 
         outlets.forEach(o => {
-
             o.legKm = distance(previous, o);
-
             previous = o;
         });
 
         render();
-
         drawMap(json.trips[0].geometry);
 
         setStatus(
@@ -605,7 +523,6 @@ async function reorderRoute() {
         );
 
     } catch (error) {
-
         if (token !== routeToken) return;
 
         outlets = nearestOrder(outlets, START_LOCATION);
@@ -619,55 +536,279 @@ async function reorderRoute() {
     }
 }
 
-
 // ==========================================
-// MAP MARKERS
+// NEXT OUTLET INDEX
 // ==========================================
 
 function nextIndex() {
-
     return outlets.findIndex(
         o => !o.done && !o.skipped
     );
 }
 
-function makePin(o, index) {
+// ==========================================
+// OUTLET MARKER
+// ==========================================
 
+function makePin(o, index) {
     const state = o.done
         ? "done"
         : (index === nextIndex() ? "active" : "");
 
-    return L.divIcon({
+    const numberColor = o.done
+        ? "#16a36a"
+        : (state === "active" ? "#e67e22" : "#183b65");
 
-        className: "",
+    return L.divIcon({
+        className: "outlet-marker-icon",
 
         html: `
-            <div class="pin ${state}">
-                <span class="pin-num">${index + 1}</span>
-                <span class="pin-name">${safe(o.name)}</span>
+            <div class="outlet-marker-wrap" style="
+                position:relative;
+                width:1px;
+                height:1px;
+                overflow:visible;
+                pointer-events:none;
+            ">
+                <span class="pin-number" style="
+                    position:absolute;
+                    left:0;
+                    top:0;
+                    transform:translate(-50%,-50%);
+                    display:flex;
+                    align-items:center;
+                    justify-content:center;
+                    width:25px;
+                    height:25px;
+                    border-radius:50%;
+                    background:${numberColor};
+                    color:#ffffff;
+                    border:2px solid #ffffff;
+                    box-shadow:0 1px 5px rgba(0,0,0,.55);
+                    font-size:11px;
+                    font-weight:800;
+                    line-height:1;
+                    box-sizing:border-box;
+                    z-index:3;
+                ">${index + 1}</span>
+
+                <span class="pin-name"
+                    title="${safe(o.name)}"
+                    style="
+                        position:absolute;
+                        left:18px;
+                        top:0;
+                        transform:translateY(-50%);
+                        display:inline-block;
+                        background:rgba(255,255,255,.97);
+                        color:#142338;
+                        border:1px solid #183b65;
+                        border-radius:4px;
+                        padding:3px 5px;
+                        font-size:10px;
+                        font-weight:700;
+                        line-height:13px;
+                        white-space:nowrap;
+                        box-shadow:0 1px 3px rgba(0,0,0,.3);
+                        max-width:150px;
+                        overflow:hidden;
+                        text-overflow:ellipsis;
+                        box-sizing:border-box;
+                        z-index:4;
+                        pointer-events:auto;
+                    "
+                >${safe(o.name)}</span>
             </div>
         `,
-
-        iconSize: [180, 32],
-        iconAnchor: [13, 16]
+        iconSize: [1, 1],
+        iconAnchor: [0, 0]
     });
 }
 
+// ==========================================
+// SMART LABEL PLACEMENT
+// 8 DIRECTIONS + COLLISION CHECK
+// ==========================================
+
+function placeOutletNames() {
+    if (!map || !outletMarkers.length) return;
+
+    const placed = [];
+    const mapSize = map.getSize();
+
+    const directions = [
+        { name: "right", x: 1, y: 0 },
+        { name: "left", x: -1, y: 0 },
+        { name: "top", x: 0, y: -1 },
+        { name: "bottom", x: 0, y: 1 },
+        { name: "top-right", x: 1, y: -1 },
+        { name: "top-left", x: -1, y: -1 },
+        { name: "bottom-right", x: 1, y: 1 },
+        { name: "bottom-left", x: -1, y: 1 }
+    ];
+
+    const gap = 6;
+    const pointRadius = 17;
+
+    // Nearby markers are handled first.
+    const markerData = outletMarkers
+        .map((marker, index) => {
+            const element = marker.getElement();
+            if (!element) return null;
+
+            const label = element.querySelector(".pin-name");
+            if (!label) return null;
+
+            const point = map.latLngToContainerPoint(
+                marker.getLatLng()
+            );
+
+            return {
+                marker,
+                label,
+                point,
+                index,
+                width: label.offsetWidth,
+                height: label.offsetHeight
+            };
+        })
+        .filter(Boolean);
+
+    // Put longer labels first to give them more placement space.
+    markerData.sort((a, b) => {
+        const areaA = a.width * a.height;
+        const areaB = b.width * b.height;
+        return areaB - areaA;
+    });
+
+    markerData.forEach(item => {
+        const {
+            label,
+            point,
+            width,
+            height
+        } = item;
+
+        let best = null;
+
+        directions.forEach(direction => {
+            let left;
+            let top;
+
+            if (direction.x === 1) {
+                left = point.x + pointRadius + gap;
+            } else if (direction.x === -1) {
+                left = point.x - pointRadius - gap - width;
+            } else {
+                left = point.x - width / 2;
+            }
+
+            if (direction.y === 1) {
+                top = point.y + pointRadius + gap;
+            } else if (direction.y === -1) {
+                top = point.y - pointRadius - gap - height;
+            } else {
+                top = point.y - height / 2;
+            }
+
+            const rect = {
+                left,
+                top,
+                right: left + width,
+                bottom: top + height
+            };
+
+            let overlapArea = 0;
+
+            placed.forEach(other => {
+                const overlapX = Math.max(
+                    0,
+                    Math.min(rect.right, other.right) -
+                    Math.max(rect.left, other.left)
+                );
+
+                const overlapY = Math.max(
+                    0,
+                    Math.min(rect.bottom, other.bottom) -
+                    Math.max(rect.top, other.top)
+                );
+
+                overlapArea += overlapX * overlapY;
+            });
+
+            // Avoid placing labels outside the visible map.
+            const outside =
+                Math.max(0, -rect.left) +
+                Math.max(0, rect.right - mapSize.x) +
+                Math.max(0, -rect.top) +
+                Math.max(0, rect.bottom - mapSize.y);
+
+            // Prefer labels close to their own marker.
+            const centerDistance = Math.hypot(
+                rect.left + width / 2 - point.x,
+                rect.top + height / 2 - point.y
+            );
+
+            const score =
+                overlapArea * 10000 +
+                outside * 1000 +
+                centerDistance;
+
+            if (!best || score < best.score) {
+                best = {
+                    rect,
+                    score,
+                    direction: direction.name
+                };
+            }
+        });
+
+        if (!best) return;
+
+        placed.push(best.rect);
+
+        // Position label relative to its own marker.
+        label.style.left =
+            `${best.rect.left - point.x}px`;
+
+        label.style.top =
+            `${best.rect.top - point.y}px`;
+
+        label.style.transform = "none";
+        label.dataset.position = best.direction;
+    });
+}
+
+function scheduleLabelPlacement() {
+    if (labelFrame) {
+        cancelAnimationFrame(labelFrame);
+    }
+
+    labelFrame = requestAnimationFrame(() => {
+        labelFrame = null;
+        placeOutletNames();
+    });
+}
+
+// Recalculate after map movement and zoom.
+map.on("zoomend moveend", scheduleLabelPlacement);
+
+window.addEventListener("resize", scheduleLabelPlacement);
 
 // ==========================================
 // DRAW MAP
 // ==========================================
 
 function drawMap(roadGeometry = null) {
-
     markerLayer.clearLayers();
+    outletMarkers = [];
 
     if (routeLayer) {
         map.removeLayer(routeLayer);
         routeLayer = null;
     }
 
-    // FIXED STARTING POINT MARKER
+    // FIXED STARTING POINT
 
     L.marker(
         [START_LOCATION.lat, START_LOCATION.lng],
@@ -676,45 +817,67 @@ function drawMap(roadGeometry = null) {
                 className: "",
                 html: `
                     <div class="you-pin"
-                    style="background:#16a36a"></div>
+                         style="
+                            background:#16a36a;
+                            width:16px;
+                            height:16px;
+                            border:3px solid #ffffff;
+                            border-radius:50%;
+                            box-shadow:0 1px 5px rgba(0,0,0,.5);
+                         ">
+                    </div>
                 `,
-                iconSize: [18, 18],
-                iconAnchor: [9, 9]
+                iconSize: [22, 22],
+                iconAnchor: [11, 11]
             })
         }
     )
-    .addTo(markerLayer)
-    .bindPopup("Fixed Delivery Starting Point");
+        .addTo(markerLayer)
+        .bindPopup("Fixed Delivery Starting Point");
 
     // OPTIONAL CURRENT GPS MARKER
 
     if (currentLocation) {
-
         L.marker(
             [currentLocation.lat, currentLocation.lng],
             {
                 icon: L.divIcon({
                     className: "",
-                    html: '<div class="you-pin"></div>',
-                    iconSize: [18, 18],
-                    iconAnchor: [9, 9]
+                    html: `
+                        <div class="you-pin"
+                             style="
+                                background:#2478e8;
+                                width:16px;
+                                height:16px;
+                                border:3px solid #ffffff;
+                                border-radius:50%;
+                                box-shadow:0 1px 5px rgba(0,0,0,.5);
+                             ">
+                        </div>
+                    `,
+                    iconSize: [22, 22],
+                    iconAnchor: [11, 11]
                 })
             }
         )
-        .addTo(markerLayer)
-        .bindPopup("Your Current Location");
+            .addTo(markerLayer)
+            .bindPopup("Your Current Location");
     }
 
     const coords = [];
 
     outlets.forEach((o, i) => {
-
         const marker = L.marker(
             [o.lat, o.lng],
             {
-                icon: makePin(o, i)
+                icon: makePin(o, i),
+                keyboard: true,
+                riseOnHover: true,
+                zIndexOffset: 1000 - i
             }
         ).addTo(markerLayer);
+
+        outletMarkers.push(marker);
 
         marker.bindPopup(`
             <b>${i + 1}. ${safe(o.name)}</b>
@@ -732,7 +895,6 @@ function drawMap(roadGeometry = null) {
     // ROAD GEOMETRY
 
     if (roadGeometry?.coordinates) {
-
         routeLayer = L.geoJSON(roadGeometry, {
             style: {
                 color: "#1769e0",
@@ -742,14 +904,12 @@ function drawMap(roadGeometry = null) {
         }).addTo(map);
 
     } else {
-
         const line = [
             [START_LOCATION.lat, START_LOCATION.lng],
             ...coords
         ];
 
         if (line.length > 1) {
-
             routeLayer = L.polyline(line, {
                 color: "#1769e0",
                 weight: 4,
@@ -767,14 +927,12 @@ function drawMap(roadGeometry = null) {
     ];
 
     if (bounds.length > 1) {
-
         map.fitBounds(bounds, {
             padding: [35, 35],
             maxZoom: 15
         });
 
     } else {
-
         map.setView(
             [START_LOCATION.lat, START_LOCATION.lng],
             13
@@ -782,155 +940,21 @@ function drawMap(roadGeometry = null) {
     }
 
     requestAnimationFrame(() => {
-
         map.invalidateSize(false);
-
-        placeOutletNames();
+        scheduleLabelPlacement();
     });
 }
-
-
-// ==========================================
-// FAST LABEL COLLISION FIX
-// ==========================================
-
-function placeOutletNames() {
-
-    if (!map || !markerLayer) return;
-
-    const items = [];
-
-    markerLayer.eachLayer(marker => {
-
-        const element = marker.getElement();
-
-        if (!element) return;
-
-        const label = element.querySelector(".pin-name");
-
-        if (!label) return;
-
-        items.push({
-            label,
-            point: map.latLngToContainerPoint(
-                marker.getLatLng()
-            )
-        });
-    });
-
-    items.sort((a, b) =>
-        a.point.y - b.point.y ||
-        a.point.x - b.point.x
-    );
-
-    const placed = [];
-
-    const gap = 5;
-
-    const offsets = [
-        [35, 0],
-        [-35, 0],
-        [0, -30],
-        [0, 30],
-        [45, -25],
-        [45, 25],
-        [-45, -25],
-        [-45, 25],
-        [70, 0],
-        [-70, 0],
-        [0, -55],
-        [0, 55]
-    ];
-
-    items.forEach(item => {
-
-        const label = item.label;
-
-        label.style.position = "absolute";
-        label.style.left = "50%";
-        label.style.top = "50%";
-        label.style.whiteSpace = "nowrap";
-
-        const width = label.offsetWidth || 100;
-        const height = label.offsetHeight || 25;
-
-        let selected = null;
-
-        for (const [dx, dy] of offsets) {
-
-            const rect = {
-
-                left: item.point.x + dx - width / 2,
-                right: item.point.x + dx + width / 2,
-
-                top: item.point.y + dy - height / 2,
-                bottom: item.point.y + dy + height / 2
-            };
-
-            const overlap = placed.some(p =>
-                !(
-                    rect.right + gap <= p.left ||
-                    rect.left >= p.right + gap ||
-                    rect.bottom + gap <= p.top ||
-                    rect.top >= p.bottom + gap
-                )
-            );
-
-            if (!overlap) {
-
-                selected = { dx, dy, rect };
-
-                break;
-            }
-        }
-
-        if (!selected) {
-            selected = { dx: 35, dy: 0 };
-        } else {
-            placed.push(selected.rect);
-        }
-
-        label.style.transform =
-            `translate(calc(-50% + ${selected.dx}px), calc(-50% + ${selected.dy}px))`;
-    });
-}
-
-let labelFrame = null;
-
-function scheduleLabelPlacement() {
-
-    if (labelFrame) {
-        cancelAnimationFrame(labelFrame);
-    }
-
-    labelFrame = requestAnimationFrame(() => {
-
-        labelFrame = null;
-
-        placeOutletNames();
-    });
-}
-
-map.on("zoomend moveend", scheduleLabelPlacement);
-
-window.addEventListener(
-    "resize",
-    scheduleLabelPlacement
-);
-
 
 // ==========================================
 // DELIVERY LIST
 // ==========================================
 
 function render() {
-
     const list = document.getElementById("stopList");
 
     list.innerHTML = "";
 
     outlets.forEach((o, i) => {
-
         const div = document.createElement("div");
 
         div.className =
@@ -939,13 +963,11 @@ function render() {
             (o.skipped ? " skipped" : "");
 
         div.innerHTML = `
-
             <div class="stop-no">
                 ${o.done ? "✓" : i + 1}
             </div>
 
             <div class="stop-main">
-
                 <div class="stop-name">
                     ${safe(o.name)}
                 </div>
@@ -959,20 +981,16 @@ function render() {
                 </div>
 
                 <span class="tag">
-
                     ${
                         o.done ? "DELIVERED" :
                         o.skipped ? "SKIPPED" :
                         i === nextIndex() ? "NEXT STOP" :
                         "PENDING"
                     }
-
                 </span>
-
             </div>
 
             <div class="stop-actions">
-
                 <button class="secondary"
                     onclick="navigateTo('${safe(o.id)}')">
                     Go
@@ -987,7 +1005,6 @@ function render() {
                     onclick="skipStop('${safe(o.id)}')">
                     Skip
                 </button>
-
             </div>
         `;
 
@@ -1019,13 +1036,11 @@ function render() {
             : `Next: ${outlets[ni].name} (ID ${outlets[ni].id})`;
 }
 
-
 // ==========================================
 // DELIVERED / UNDO
 // ==========================================
 
 function toggleDone(id) {
-
     const o = outlets.find(x => x.id === id);
 
     if (!o) return;
@@ -1040,13 +1055,11 @@ function toggleDone(id) {
     drawMap();
 }
 
-
 // ==========================================
 // SKIP OUTLET
 // ==========================================
 
 function skipStop(id) {
-
     const o = outlets.find(x => x.id === id);
 
     if (!o) return;
@@ -1061,13 +1074,11 @@ function skipStop(id) {
     drawMap();
 }
 
-
 // ==========================================
 // GOOGLE MAPS NAVIGATION
 // ==========================================
 
 function navigateTo(id) {
-
     const o = outlets.find(x => x.id === id);
 
     if (!o) return;
@@ -1081,40 +1092,32 @@ function navigateTo(id) {
     window.open(url, "_blank");
 }
 
-
 // ==========================================
 // NEXT OUTLET
 // ==========================================
 
 function openNext() {
-
     const i = nextIndex();
 
     if (i < 0) {
-
         setStatus("Koi pending outlet nahi hai.");
-
         return;
     }
 
     navigateTo(outlets[i].id);
 }
 
-
 // ==========================================
 // FULL ROUTE
 // ==========================================
 
 function openFullRoute() {
-
     const pending = outlets.filter(
         o => !o.done && !o.skipped
     );
 
     if (!pending.length) {
-
         setStatus("Koi pending outlet nahi hai.");
-
         return;
     }
 
@@ -1138,17 +1141,13 @@ function openFullRoute() {
     window.open(url, "_blank");
 }
 
-
 // ==========================================
 // COPY ROUTE
 // ==========================================
 
 function copyRoute() {
-
     if (!outlets.length) {
-
         setStatus("Pehle outlets load karein.");
-
         return;
     }
 
@@ -1157,22 +1156,17 @@ function copyRoute() {
     );
 
     if (!pending.length) {
-
         setStatus("Koi pending outlet nahi hai.");
-
         return;
     }
 
     let message = "📋 *ALL OUTLET DETAILS* 📋\n\n";
 
     let totalDistance = 0;
-
     let previous = START_LOCATION;
 
     pending.forEach((o, i) => {
-
         const km = distance(previous, o);
-
         totalDistance += km;
 
         const mapUrl =
@@ -1203,23 +1197,17 @@ function copyAllDetails() {
 }
 
 async function copyText(text) {
-
     try {
-
         if (navigator.clipboard?.writeText) {
-
             await navigator.clipboard.writeText(text);
 
         } else {
-
             const temp = document.createElement("textarea");
 
             temp.value = text;
-
             document.body.appendChild(temp);
 
             temp.select();
-
             document.execCommand("copy");
 
             temp.remove();
@@ -1228,11 +1216,9 @@ async function copyText(text) {
         setStatus("Route details copied.");
 
     } catch (e) {
-
         setStatus("Copy nahi ho paya. HTTPS website use karein.");
     }
 }
-
 
 // ==========================================
 // INITIAL STARTUP
@@ -1247,9 +1233,7 @@ document.getElementById("gpsLabel").textContent =
 drawMap();
 
 // Start loading Sheet data in the background.
-// First search can use cached data if available.
 ensureSheet().catch(error => {
-
     console.warn(error);
 
     setStatus(
