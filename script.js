@@ -647,8 +647,8 @@ function placeOutletNames() {
         { name: "bottom-left", x: -1, y: 1 }
     ];
 
-    const gap = 6;
-    const pointRadius = 17;
+    const gap = 1;
+    const pointRadius = 11;
 
     // Nearby markers are handled first.
     const markerData = outletMarkers
