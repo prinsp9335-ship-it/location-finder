@@ -14,7 +14,7 @@ const START_LOCATION = {
 };
 
 const CACHE_KEY = "outlet_route_cache_v3";
-const CACHE_TIME = 6 * 60 * 60 * 1000;
+const CACHE_TIME = 60 * 1000;
 
 let outlets = [];
 let outletLookup = new Map();
